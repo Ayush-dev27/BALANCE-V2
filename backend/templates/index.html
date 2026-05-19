@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BALANCE — Energy Management</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: {
+          syne: ['Syne', 'sans-serif'],
+          mono: ['JetBrains Mono', 'monospace'],
+        },
+      },
+    },
+  };
+</script>
+<style>
+  :root {
+    --green-start: #1a7a45;
+    --amber-mid:   #c27d14;
+    --orange-end:  #b84012;
+    --bg-base:     #080a0e;
+    --bg-card:     rgba(14, 18, 26, 0.92);
+    --bg-card2:    rgba(18, 23, 32, 0.85);
+    --border-dim:  rgba(255, 255, 255, 0.06);
+    --border-glow: rgba(255, 255, 255, 0.12);
+    --text-primary: #e8eaf0;
+    --text-muted:  #6b7491;
+    --text-faint:  #3a3f54;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(26, 122, 69, 0.12) 0%, transparent 70%),
+      radial-gradient(ellipse 50% 40% at 85% 60%, rgba(30, 60, 110, 0.08) 0%, transparent 60%);
+    color: var(--text-primary);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.45;
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-dim);
+    border-radius: 16px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  .card-inner {
+    background: var(--bg-card2);
+    border: 1px solid var(--border-dim);
+    border-radius: 12px;
+  }
+
+  /* Ring animation */
+  #load-ring-fill {
+    transition: stroke-dashoffset 0.9s cubic-bezier(0.4,0,0.2,1),
+                stroke 0.9s ease;
+    transform-origin: center;
+    transform: rotate(-90deg);
+  }
+
+  /* Pulse dot */
+  @keyframes pulse-ring {
+    0%   { transform: scale(0.8); opacity: 1; }
+    70%  { transform: scale(1.8); opacity: 0; }
+    100% { transform: scale(0.8); opacity: 0; }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  .status-pulse::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: currentColor;
+    animation: pulse-ring 1.8s ease-out infinite;
+  }
+  .status-dot { position: relative; display: inline-block; }
+
+  /* Mission item hover */
+  .mission-item {
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .mission-item:hover {
+    background: rgba(255,255,255,0.04);
+    border-color: rgba(255,255,255,0.1);
+  }
+
+  /* Live feed typing cursor */
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+  .cursor-blink {
+    display: inline-block;
+    width: 2px;
+    height: 13px;
+    background: var(--text-muted);
+    vertical-align: middle;
+    margin-left: 2px;
+    animation: blink 0.9s step-end infinite;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--text-faint); border-radius: 4px; }
+
+  /* Stat bar */
+  .stat-bar-track {
+    background: rgba(255,255,255,0.06);
+    border-radius: 999px;
+    overflow: hidden;
+    height: 3px;
+  }
+  .stat-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.8s cubic-bezier(0.4,0,0.2,1);
+  }
+
+  /* Priority badge */
+  .prio-high   { color: #e06c5a; background: rgba(224,108,90,0.12); }
+  .prio-medium { color: #c2913a; background: rgba(194,145,58,0.12); }
+  .prio-low    { color: #4a8f6a; background: rgba(74,143,106,0.12); }
+
+  /* Button micro-interactions */
+  button { cursor: pointer; }
+  .btn-complete {
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+  }
+  .btn-complete:hover  { background: rgba(74,143,106,0.25) !important; transform: scale(1.05); }
+  .btn-complete:active { transform: scale(0.97); }
+  .btn-cancel {
+    transition: background 0.15s, color 0.15s, transform 0.1s;
+  }
+  .btn-cancel:hover  { background: rgba(180,60,60,0.25) !important; transform: scale(1.05); }
+  .btn-cancel:active { transform: scale(0.97); }
+
+  /* Fatigue slider */
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.08);
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: #e8eaf0;
+    cursor: pointer;
+    border: 2px solid rgba(0,0,0,0.4);
+    transition: transform 0.1s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+  /* Entry animation */
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .fade-up { animation: fade-up 0.5s ease forwards; opacity: 0; }
+  .delay-1 { animation-delay: 0.08s; }
+  .delay-2 { animation-delay: 0.16s; }
+  .delay-3 { animation-delay: 0.24s; }
+  .delay-4 { animation-delay: 0.32s; }
+  .delay-5 { animation-delay: 0.40s; }
+
+  /* Notification toast */
+  #toast {
+    position: fixed;
+    bottom: 24px; right: 24px;
+    background: rgba(20,26,38,0.95);
+    border: 1px solid var(--border-glow);
+    border-radius: 12px;
+    padding: 12px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: var(--text-primary);
+    backdrop-filter: blur(16px);
+    transform: translateY(80px);
+    opacity: 0;
+    transition: transform 0.35s cubic-bezier(0.4,0,0.2,1), opacity 0.35s ease;
+    z-index: 100;
+    pointer-events: none;
+    max-width: 300px;
+  }
+  #toast.show { transform: translateY(0); opacity: 1; }
+
+  /* API Status chip */
+  .api-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border-dim);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+  .api-chip .api-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #4a8f6a;
+    animation: breathe 2.5s ease-in-out infinite;
+  }
+
+  /* Mission complete flash */
+  @keyframes complete-flash {
+    0%   { background: rgba(74,143,106,0.25); }
+    100% { background: transparent; }
+  }
+  .flash-complete { animation: complete-flash 0.6s ease; }
+  @keyframes cancel-flash {
+    0%   { background: rgba(180,60,60,0.2); }
+    100% { background: transparent; }
+  }
+  .flash-cancel { animation: cancel-flash 0.6s ease; }
+
+  /* Ring glow ring (decorative) */
+  .ring-glow {
+    transition: filter 0.9s ease;
+  }
+</style>
+</head>
+<body class="relative z-10">
+
+<!-- Toast notification -->
+<div id="toast">
+  <div id="toast-content"></div>
+</div>
+
+<!-- ═══════════════════════════════ APP WRAPPER ═══════════════════════════════ -->
+<div class="relative z-10 min-h-screen max-w-screen-sm mx-auto px-4 py-6 flex flex-col gap-5">
+
+  <!-- ── HEADER ── -->
+  <header class="fade-up flex items-center justify-between">
+    <div>
+      <div class="flex items-center gap-2.5">
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
+          <circle cx="11" cy="11" r="10" stroke="rgba(255,255,255,0.15)" stroke-width="1"/>
+          <path d="M11 3C11 3 6 8 6 11s5 8 5 8" stroke="#4a8f6a" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M11 3C11 3 16 8 16 11s-5 8-5 8" stroke="#4a8f6a" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+          <circle cx="11" cy="11" r="2.5" fill="#4a8f6a"/>
+        </svg>
+        <span class="font-syne font-800 text-lg tracking-[0.12em] text-white" style="letter-spacing:0.18em">BALANCE</span>
+      </div>
+      <p class="font-mono text-xs mt-0.5" style="color:var(--text-muted)">Energy Management System</p>
+    </div>
+    <div class="flex flex-col items-end gap-1.5">
+      <div class="api-chip">
+        <span class="api-dot"></span>
+        <span id="api-status-text">Flask API · Connected</span>
+      </div>
+      <p class="font-mono text-xs" style="color:var(--text-faint)" id="clock">--:--:--</p>
+    </div>
+  </header>
+
+  <!-- ── COGNITIVE LOAD RING ── -->
+  <section class="card fade-up delay-1 p-5 flex flex-col items-center gap-4">
+    <div class="w-full flex items-center justify-between">
+      <div>
+        <p class="font-mono text-xs uppercase tracking-widest" style="color:var(--text-muted)">Cognitive Load</p>
+        <p class="font-syne font-700 text-xl mt-0.5" id="ring-label-text">Monitoring…</p>
+      </div>
+      <!-- Status badge -->
+      <div class="flex items-center gap-2 px-3 py-1.5 rounded-full" id="status-badge" style="background:rgba(74,143,106,0.12);border:1px solid rgba(74,143,106,0.22)">
+        <span class="status-dot w-2 h-2 rounded-full" id="status-dot" style="color:#4a8f6a;background:#4a8f6a"></span>
+        <span class="font-mono text-xs font-600" id="status-text" style="color:#6ab88a">Balanced</span>
+      </div>
+    </div>
+
+    <!-- Ring SVG -->
+    <div class="relative flex items-center justify-center" style="width:200px;height:200px">
+      <!-- Outer decorative rings -->
+      <svg width="200" height="200" viewBox="0 0 200 200" class="absolute inset-0" style="opacity:0.15">
+        <circle cx="100" cy="100" r="92" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="0.5" stroke-dasharray="4 8"/>
+        <circle cx="100" cy="100" r="78" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="0.5"/>
+      </svg>
+      <!-- Main ring -->
+      <svg width="200" height="200" viewBox="0 0 200 200" class="ring-glow" id="ring-svg">
+        <!-- Track -->
+        <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="14" stroke-linecap="round"/>
+        <!-- Fill arc -->
+        <circle id="load-ring-fill"
+          cx="100" cy="100" r="82"
+          fill="none"
+          stroke="#1a7a45"
+          stroke-width="14"
+          stroke-linecap="round"
+          stroke-dasharray="515.2"
+          stroke-dashoffset="515.2"
+          style="transform:rotate(-90deg);transform-origin:center"
+        />
+        <!-- Tick marks -->
+        <g opacity="0.2">
+          <line x1="100" y1="4"   x2="100" y2="12"  stroke="white" stroke-width="1" transform="rotate(0 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(30 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(60 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="12"  stroke="white" stroke-width="1" transform="rotate(90 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(120 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(150 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="12"  stroke="white" stroke-width="1" transform="rotate(180 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(210 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(240 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="12"  stroke="white" stroke-width="1" transform="rotate(270 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(300 100 100)"/>
+          <line x1="100" y1="4"   x2="100" y2="9"   stroke="white" stroke-width="0.5" transform="rotate(330 100 100)"/>
+        </g>
+      </svg>
+      <!-- Center text -->
+      <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+        <p class="font-mono font-600 text-4xl text-white leading-none" id="fatigue-num">0</p>
+        <p class="font-mono text-xs mt-1" style="color:var(--text-muted)">FATIGUE</p>
+        <div class="flex items-center gap-1 mt-2">
+          <div class="w-1.5 h-1.5 rounded-full" id="ring-dot" style="background:#4a8f6a"></div>
+          <p class="font-mono text-xs" id="ring-sub" style="color:#4a8f6a">optimal</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fatigue control -->
+    <div class="w-full flex flex-col gap-2">
+      <div class="flex justify-between items-center">
+        <p class="font-mono text-xs" style="color:var(--text-muted)">Simulate Fatigue</p>
+        <div class="flex gap-2">
+          <button onclick="setFatigue(20)"  class="px-2 py-0.5 rounded font-mono text-xs" style="background:rgba(255,255,255,0.06);color:var(--text-muted)">Reset</button>
+          <button onclick="setFatigue(75)"  class="px-2 py-0.5 rounded font-mono text-xs" style="background:rgba(255,255,255,0.06);color:var(--text-muted)">High Load</button>
+          <button onclick="setFatigue(50)"  class="px-2 py-0.5 rounded font-mono text-xs" style="background:rgba(255,255,255,0.06);color:var(--text-muted)">Mid</button>
+        </div>
+      </div>
+      <input type="range" min="0" max="100" value="20" id="fatigue-slider" oninput="setFatigue(parseInt(this.value))">
+    </div>
+  </section>
+
+  <!-- ── ENERGY STATS ── -->
+  <section class="fade-up delay-2 grid grid-cols-3 gap-3">
+    <!-- Focus Score -->
+    <div class="card p-3.5 flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <p class="font-mono text-xs" style="color:var(--text-muted)">Focus</p>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" opacity="0.4">
+          <circle cx="8" cy="8" r="6" stroke="white" stroke-width="1.2"/>
+          <path d="M8 5v3l2 2" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <p class="font-mono font-600 text-lg text-white" id="stat-focus">82<span class="text-xs font-400 opacity-50">%</span></p>
+      <div class="stat-bar-track">
+        <div class="stat-bar-fill" id="bar-focus" style="width:82%;background:#4a8f6a"></div>
+      </div>
+    </div>
+    <!-- Recovery Index -->
+    <div class="card p-3.5 flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <p class="font-mono text-xs" style="color:var(--text-muted)">Recovery</p>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" opacity="0.4">
+          <path d="M3 8a5 5 0 009.9-1" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M13 4v3h-3" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <p class="font-mono font-600 text-lg text-white" id="stat-recovery">74<span class="text-xs font-400 opacity-50">%</span></p>
+      <div class="stat-bar-track">
+        <div class="stat-bar-fill" id="bar-recovery" style="width:74%;background:#4a8f6a"></div>
+      </div>
+    </div>
+    <!-- Stress Level -->
+    <div class="card p-3.5 flex flex-col gap-2">
+      <div class="flex items-center justify-between">
+        <p class="font-mono text-xs" style="color:var(--text-muted)">Stress</p>
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" opacity="0.4">
+          <path d="M8 2v4m0 4v4M2 8h4m4 0h4" stroke="white" stroke-width="1.2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <p class="font-mono font-600 text-lg text-white" id="stat-stress">22<span class="text-xs font-400 opacity-50">%</span></p>
+      <div class="stat-bar-track">
+        <div class="stat-bar-fill" id="bar-stress" style="width:22%;background:#4a8f6a"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── LIVE FEED ── -->
+  <section class="card fade-up delay-3 p-4 flex flex-col gap-3">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-2 h-2 rounded-full" style="background:#4a8f6a;animation:breathe 2s infinite"></div>
+        <p class="font-mono text-xs uppercase tracking-widest" style="color:var(--text-muted)">AI Live Feed</p>
+      </div>
+      <button onclick="fetchAIAdvice()" class="font-mono text-xs px-2.5 py-1 rounded-full" style="background:rgba(255,255,255,0.05);color:var(--text-muted);border:1px solid var(--border-dim);transition:all 0.2s" onmouseover="this.style.background='rgba(255,255,255,0.1)'" onmouseout="this.style.background='rgba(255,255,255,0.05)'">
+        ↻ Refresh
+      </button>
+    </div>
+
+    <!-- Feed entries -->
+    <div id="feed-container" class="flex flex-col gap-2.5">
+      <div class="card-inner p-3 flex gap-3 items-start" id="feed-main">
+        <div class="mt-0.5 flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs" style="background:rgba(74,143,106,0.15)">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M8 2a6 6 0 100 12A6 6 0 008 2zm0 3v3l2 2" stroke="#4a8f6a" stroke-width="1.4" stroke-linecap="round"/></svg>
+        </div>
+        <div class="flex flex-col gap-0.5">
+          <p class="font-mono text-xs font-500" style="color:var(--text-muted)">Proactive Insight · Just now</p>
+          <p class="font-syne text-sm leading-relaxed" id="feed-text" style="color:var(--text-primary)">Your cognitive metrics indicate an optimal flow state. Consider tackling complex deep-work tasks in the next 90 minutes while your focus is elevated.<span class="cursor-blink" id="cursor"></span></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Secondary feed chip -->
+    <div class="flex gap-2 flex-wrap">
+      <span class="font-mono text-xs px-2.5 py-1 rounded-full" style="background:rgba(74,143,106,0.10);color:#6ab88a;border:1px solid rgba(74,143,106,0.2)">⚡ Energy: High</span>
+      <span class="font-mono text-xs px-2.5 py-1 rounded-full" id="feed-chip-status" style="background:rgba(74,143,106,0.10);color:#6ab88a;border:1px solid rgba(74,143,106,0.2)">🧠 Cognitive: Nominal</span>
+      <span class="font-mono text-xs px-2.5 py-1 rounded-full" id="feed-chip-rec" style="background:rgba(255,255,255,0.05);color:var(--text-muted);border:1px solid var(--border-dim)">💤 Next rest: 47 min</span>
+    </div>
+  </section>
+
+  <!-- ── ACTIVE MISSIONS ── -->
+  <section class="card fade-up delay-4 p-4 flex flex-col gap-3">
+    <div class="flex items-center justify-between">
+      <div>
+        <p class="font-mono text-xs uppercase tracking-widest" style="color:var(--text-muted)">Active Missions</p>
+        <p class="font-syne font-600 text-base mt-0.5" id="mission-count">4 in progress</p>
+      </div>
+      <button onclick="addMission()" class="flex items-center gap-1.5 font-mono text-xs px-3 py-1.5 rounded-full" style="background:rgba(74,143,106,0.12);color:#6ab88a;border:1px solid rgba(74,143,106,0.22);transition:all 0.2s" onmouseover="this.style.background='rgba(74,143,106,0.22)'" onmouseout="this.style.background='rgba(74,143,106,0.12)'">
+        + New
+      </button>
+    </div>
+
+    <!-- Mission list -->
+    <div id="mission-list" class="flex flex-col gap-2">
+      <!-- Populated by JS -->
+    </div>
+
+    <!-- Summary row -->
+    <div class="flex justify-between items-center pt-1" style="border-top:1px solid var(--border-dim)">
+      <p class="font-mono text-xs" style="color:var(--text-faint)" id="mission-summary">0 completed today</p>
+      <button onclick="fetchMissionsFromAPI()" class="font-mono text-xs" style="color:var(--text-muted)">Sync with Flask ↗</button>
+    </div>
+  </section>
+
+  <!-- ── API EVENT LOG ── -->
+  <section class="fade-up delay-5 pb-4">
+    <div class="flex items-center justify-between mb-2.5">
+      <p class="font-mono text-xs uppercase tracking-widest" style="color:var(--text-faint)">Event Log</p>
+      <button onclick="clearLog()" class="font-mono text-xs" style="color:var(--text-faint)">Clear</button>
+    </div>
+    <div id="event-log" class="card-inner p-3 flex flex-col gap-1.5 font-mono text-xs overflow-y-auto" style="max-height:140px;color:var(--text-muted)">
+      <span style="color:var(--text-faint)">// Awaiting API events…</span>
+    </div>
+  </section>
+
+</div><!-- /wrapper -->
+
+<script>
+/* ════════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════════ */
+const state = {
+  fatigue:    20,
+  status:     'Balanced',   // 'Balanced' | 'Overloaded' | 'Recovery'
+  focus:      82,
+  recovery:   74,
+  stress:     22,
+  missions:   [],
+  completedToday: 0,
+  apiBase:    'http://localhost:5000/api',  // Flask endpoint
+};
+
+const RING_CIRCUMFERENCE = 2 * Math.PI * 82; // ≈ 515.2
+
+/* ════════════════════════════════════════════
+   COLOR INTERPOLATION
+   0-40: forest green #1a7a45
+   40-70: amber #c27d14
+   70-100: deep orange #b84012
+═══════════════════════════════════════════════ */
+function fatigueColor(f) {
+  const stops = [
+    { pct: 0,   r: 26,  g: 122, b: 69  },  // #1a7a45
+    { pct: 40,  r: 194, g: 125, b: 20  },  // #c27d14
+    { pct: 70,  r: 184, g: 64,  b: 18  },  // #b84012
+    { pct: 100, r: 160, g: 30,  b: 10  },  // #a01e0a
+  ];
+  let lo = stops[0], hi = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (f >= stops[i].pct && f <= stops[i+1].pct) {
+      lo = stops[i]; hi = stops[i+1]; break;
+    }
+  }
+  const t = lo.pct === hi.pct ? 0 : (f - lo.pct) / (hi.pct - lo.pct);
+  const r = Math.round(lo.r + (hi.r - lo.r) * t);
+  const g = Math.round(lo.g + (hi.g - lo.g) * t);
+  const b = Math.round(lo.b + (hi.b - lo.b) * t);
+  return `rgb(${r},${g},${b})`;
+}
+
+/* ════════════════════════════════════════════
+   SET FATIGUE + DERIVE STATE
+═══════════════════════════════════════════════ */
+function setFatigue(val) {
+  state.fatigue = val;
+  document.getElementById('fatigue-slider').value = val;
+
+  // Ring arc
+  const offset = RING_CIRCUMFERENCE * (1 - val / 100);
+  const ring   = document.getElementById('load-ring-fill');
+  ring.style.strokeDashoffset = offset;
+
+  // Color
+  const color = fatigueColor(val);
+  ring.style.stroke = color;
+
+  // Center number
+  document.getElementById('fatigue-num').textContent = val;
+
+  // Ring dot
+  document.getElementById('ring-dot').style.background = color;
+
+  // Derive status
+  let newStatus;
+  if (val < 40)        { newStatus = 'Balanced';   }
+  else if (val < 70)   { newStatus = 'Elevated';   }
+  else                 { newStatus = 'Overloaded';  }
+
+  // If fatigue dropping from high → recovery
+  if (state.prevFatigue > 60 && val < state.prevFatigue) newStatus = 'Recovery';
+  state.prevFatigue = val;
+
+  // Sub label
+  const subs = {
+    Balanced: ['optimal', color], Elevated: ['moderate load', color], Overloaded: ['high stress', color], Recovery: ['recovering', '#5a8ca0']
+  };
+  const [subTxt, subClr] = subs[newStatus] || ['—', color];
+  document.getElementById('ring-sub').textContent = subTxt;
+  document.getElementById('ring-sub').style.color = subClr;
+
+  // Header label
+  document.getElementById('ring-label-text').textContent =
+    val < 40 ? 'Performing Well' : val < 70 ? 'Moderate Load' : 'High Cognitive Load';
+
+  // Status badge
+  updateStatusBadge(newStatus, color);
+  state.status = newStatus;
+
+  // Derive stats from fatigue
+  const focusVal    = Math.max(10, Math.round(90 - val * 0.75));
+  const recoveryVal = Math.max(5,  Math.round(85 - val * 0.70));
+  const stressVal   = Math.min(95, Math.round(10 + val * 0.85));
+
+  updateStat('focus',    focusVal,    color);
+  updateStat('recovery', recoveryVal, color);
+  updateStat('stress',   stressVal,   color);
+
+  // Ring glow
+  const glow = val < 40 ? 'drop-shadow(0 0 10px rgba(26,122,69,0.4))'
+             : val < 70 ? 'drop-shadow(0 0 12px rgba(194,125,20,0.45))'
+             :             'drop-shadow(0 0 14px rgba(184,64,18,0.5))';
+  document.getElementById('ring-svg').style.filter = glow;
+
+  // Feed chips
+  updateFeedChips(val);
+
+  // Push energy update to Flask API (simulated)
+  postEnergyUpdate(val, newStatus);
+}
+
+function updateStat(key, val, accentColor) {
+  document.getElementById(`stat-${key}`).innerHTML =
+    `${val}<span class="text-xs font-400 opacity-50">%</span>`;
+  const bar = document.getElementById(`bar-${key}`);
+  bar.style.width  = val + '%';
+  bar.style.background = key === 'stress' ? accentColor : '#4a8f6a';
+  if (key === 'stress') bar.style.background = accentColor;
+}
+
+function updateStatusBadge(status, color) {
+  const badge = document.getElementById('status-badge');
+  const dot   = document.getElementById('status-dot');
+  const txt   = document.getElementById('status-text');
+  const configs = {
+    Balanced:   { bg: 'rgba(74,143,106,0.12)',  border: 'rgba(74,143,106,0.22)',  dot: '#4a8f6a', text: '#6ab88a' },
+    Elevated:   { bg: 'rgba(194,145,58,0.12)',  border: 'rgba(194,145,58,0.22)',  dot: '#c2913a', text: '#d4a94c' },
+    Overloaded: { bg: 'rgba(184,64,18,0.14)',   border: 'rgba(184,64,18,0.28)',   dot: '#b84012', text: '#d45a30' },
+    Recovery:   { bg: 'rgba(90,140,160,0.12)',  border: 'rgba(90,140,160,0.22)',  dot: '#5a8ca0', text: '#7ab0c8' },
+  };
+  const c = configs[status] || configs.Balanced;
+  badge.style.background   = c.bg;
+  badge.style.borderColor  = c.border;
+  dot.style.background     = c.dot;
+  dot.style.color          = c.dot;
+  txt.style.color          = c.text;
+  txt.textContent          = status;
+}
+
+function updateFeedChips(fatigue) {
+  const chip = document.getElementById('feed-chip-status');
+  if (fatigue < 40) {
+    chip.textContent = '🧠 Cognitive: Nominal';
+    chip.style.color = '#6ab88a';
+    chip.style.background = 'rgba(74,143,106,0.10)';
+    chip.style.borderColor = 'rgba(74,143,106,0.2)';
+  } else if (fatigue < 70) {
+    chip.textContent = '🧠 Cognitive: Elevated';
+    chip.style.color = '#d4a94c';
+    chip.style.background = 'rgba(194,145,58,0.10)';
+    chip.style.borderColor = 'rgba(194,145,58,0.2)';
+  } else {
+    chip.textContent = '🧠 Cognitive: Critical';
+    chip.style.color = '#d45a30';
+    chip.style.background = 'rgba(184,64,18,0.12)';
+    chip.style.borderColor = 'rgba(184,64,18,0.25)';
+  }
+}
+
+/* ════════════════════════════════════════════
+   MISSIONS
+═══════════════════════════════════════════════ */
+const INITIAL_MISSIONS = [
+  { id: 1, title: 'Deep Work Block',       desc: 'Architecture review for Q3 sprint', priority: 'high',   eta: '45 min', energy: 85 },
+  { id: 2, title: 'Strategic Planning',    desc: 'Draft OKR alignment deck',          priority: 'high',   eta: '30 min', energy: 70 },
+  { id: 3, title: 'Async Communications',  desc: 'Clear inbox + Slack threads',        priority: 'medium', eta: '20 min', energy: 40 },
+  { id: 4, title: 'Mindfulness Break',     desc: 'Scheduled 10-min recovery session',  priority: 'low',    eta: '10 min', energy: 20 },
+];
+
+let missionIdCounter = 10;
+
+function renderMissions() {
+  const list    = document.getElementById('mission-list');
+  const count   = document.getElementById('mission-count');
+  const summary = document.getElementById('mission-summary');
+
+  count.textContent   = state.missions.length === 0 ? 'All clear' : `${state.missions.length} in progress`;
+  summary.textContent = `${state.completedToday} completed today`;
+
+  if (state.missions.length === 0) {
+    list.innerHTML = `
+      <div class="flex flex-col items-center gap-2 py-5 opacity-40">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="white" stroke-width="1"/><path d="M9 12l2 2 4-4" stroke="white" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p class="font-mono text-xs" style="color:var(--text-muted)">No active missions</p>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = state.missions.map(m => {
+    const prioClass = { high: 'prio-high', medium: 'prio-medium', low: 'prio-low' }[m.priority] || 'prio-low';
+    const energyBar = `<div style="width:${m.energy}%;height:2px;background:${
+      m.energy > 65 ? '#b84012' : m.energy > 35 ? '#c2913a' : '#4a8f6a'
+    };border-radius:999px"></div>`;
+    return `
+    <div class="card-inner mission-item p-3 flex flex-col gap-2" id="mission-${m.id}" style="border:1px solid var(--border-dim)">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex flex-col gap-0.5 flex-1 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs px-1.5 py-0.5 rounded ${prioClass}" style="flex-shrink:0">${m.priority.toUpperCase()}</span>
+            <p class="font-syne font-600 text-sm truncate" style="color:var(--text-primary)">${m.title}</p>
+          </div>
+          <p class="font-mono text-xs leading-relaxed" style="color:var(--text-muted)">${m.desc}</p>
+        </div>
+        <div class="flex flex-col items-end gap-1.5 flex-shrink-0">
+          <span class="font-mono text-xs" style="color:var(--text-faint)">${m.eta}</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="flex-1" style="background:rgba(255,255,255,0.05);border-radius:999px;height:2px;overflow:hidden">${energyBar}</div>
+        <span class="font-mono text-xs" style="color:var(--text-faint)">${m.energy}% energy</span>
+      </div>
+      <div class="flex gap-2">
+        <button class="btn-complete flex-1 font-mono text-xs py-1.5 rounded-lg"
+          style="background:rgba(74,143,106,0.10);color:#6ab88a;border:1px solid rgba(74,143,106,0.18)"
+          onclick="completeMission(${m.id})">✓ Complete</button>
+        <button class="btn-cancel font-mono text-xs px-3 py-1.5 rounded-lg"
+          style="background:rgba(180,60,60,0.08);color:#c46060;border:1px solid rgba(180,60,60,0.15)"
+          onclick="cancelMission(${m.id})">✕ Cancel</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function completeMission(id) {
+  const el = document.getElementById(`mission-${id}`);
+  if (!el) return;
+  const mission = state.missions.find(m => m.id === id);
+
+  // Flash effect
+  el.classList.add('flash-complete');
+  setTimeout(() => {
+    state.missions = state.missions.filter(m => m.id !== id);
+    state.completedToday++;
+    renderMissions();
+    // Reduce fatigue on completion
+    setFatigue(Math.max(0, state.fatigue - 8));
+    logEvent(`✓ Mission completed: "${mission?.title || id}"`, '#6ab88a');
+    showToast(`✓ Mission complete — Fatigue −8`);
+
+    // POST to Flask
+    postMissionEvent(id, 'complete', mission);
+  }, 400);
+}
+
+function cancelMission(id) {
+  const el = document.getElementById(`mission-${id}`);
+  if (!el) return;
+  const mission = state.missions.find(m => m.id === id);
+
+  el.classList.add('flash-cancel');
+  setTimeout(() => {
+    state.missions = state.missions.filter(m => m.id !== id);
+    renderMissions();
+    logEvent(`✕ Mission cancelled: "${mission?.title || id}"`, '#c46060');
+    showToast(`✕ Mission cancelled`);
+
+    // POST to Flask
+    postMissionEvent(id, 'cancel', mission);
+  }, 400);
+}
+
+function addMission() {
+  const pool = [
+    { title: 'Code Review Sprint',      desc: 'Review open pull requests',            priority: 'high',   eta: '25 min', energy: 65 },
+    { title: 'Stakeholder Brief',       desc: 'Prepare weekly executive summary',      priority: 'medium', eta: '15 min', energy: 50 },
+    { title: 'Learning Block',          desc: 'Study new framework concepts',          priority: 'low',    eta: '30 min', energy: 55 },
+    { title: 'System Health Check',     desc: 'Monitor dashboards and alerts',         priority: 'medium', eta: '10 min', energy: 30 },
+    { title: 'Creative Exploration',    desc: 'Ideation session for new features',     priority: 'low',    eta: '20 min', energy: 45 },
+  ];
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  const newMission = { ...pick, id: ++missionIdCounter };
+  state.missions.push(newMission);
+  renderMissions();
+  logEvent(`+ New mission added: "${newMission.title}"`, 'var(--text-muted)');
+  showToast(`Mission added → ${newMission.title}`);
+}
+
+/* ════════════════════════════════════════════
+   FLASK API CALLS (Simulated)
+═══════════════════════════════════════════════ */
+
+async function postMissionEvent(id, action, mission) {
+  const payload = {
+    mission_id: id,
+    action:     action,        // 'complete' | 'cancel'
+    title:      mission?.title,
+    timestamp:  new Date().toISOString(),
+    fatigue:    state.fatigue,
+    status:     state.status,
+  };
+  logEvent(`→ POST /api/mission/${id}/${action}`, '#4a7a9b');
+  logEvent(`  payload: ${JSON.stringify(payload).slice(0, 60)}…`, 'var(--text-faint)');
+
+  try {
+    const res = await fetch(`${state.apiBase}/mission/${id}/${action}`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    logEvent(`← 200 OK: ${JSON.stringify(data).slice(0, 60)}`, '#6ab88a');
+  } catch (e) {
+    // Simulate response in demo mode
+    const simulated = { success: true, message: `Mission ${action}d`, fatigue_delta: action === 'complete' ? -8 : 0, new_status: state.status };
+    logEvent(`← [demo] 200 OK: ${JSON.stringify(simulated)}`, '#6ab88a');
+  }
+}
+
+async function postEnergyUpdate(fatigue, status) {
+  const payload = { fatigue, status, timestamp: new Date().toISOString() };
+  try {
+    await fetch(`${state.apiBase}/energy`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(payload),
+    });
+  } catch (_) {
+    /* silently skip in demo mode */
+  }
+}
+
+async function fetchMissionsFromAPI() {
+  logEvent('→ GET /api/missions', '#4a7a9b');
+  try {
+    const res  = await fetch(`${state.apiBase}/missions`);
+    const data = await res.json();
+    if (data.missions) {
+      state.missions = data.missions;
+      renderMissions();
+      logEvent(`← 200 OK: ${data.missions.length} missions loaded`, '#6ab88a');
+    }
+  } catch (_) {
+    // Simulate Flask response
+    const simMissions = [
+      { id: 20, title: 'Flask: API Integration Test', desc: 'Verify all endpoints', priority: 'high', eta: '15 min', energy: 60 },
+      { id: 21, title: 'Flask: Database Migration',   desc: 'Run pending migrations', priority: 'medium', eta: '20 min', energy: 50 },
+    ];
+    state.missions = [...state.missions, ...simMissions];
+    renderMissions();
+    logEvent(`← [demo] 200 OK: ${simMissions.length} missions from Flask`, '#6ab88a');
+    showToast(`Synced ${simMissions.length} missions from Flask`);
+  }
+}
+
+/* ════════════════════════════════════════════
+   LIVE FEED AI ADVICE
+═══════════════════════════════════════════════ */
+const ADVICE_POOL = {
+  low: [
+    "Your cognitive metrics indicate an optimal flow state. Consider tackling complex deep-work tasks in the next 90 minutes while your focus is elevated.",
+    "Neural coherence is high. This is an ideal window for creative problem-solving and strategic thinking. Protect this time from interruptions.",
+    "Energy reserves are strong. Your recovery score suggests last night's rest was effective. Front-load your most demanding work now.",
+  ],
+  medium: [
+    "Cognitive load is building. Consider breaking current tasks into 25-minute focused sprints with 5-minute decompression breaks between them.",
+    "Focus metrics show mild turbulence. Eliminate context-switching where possible — deep work in one domain will stabilize your output quality.",
+    "Your stress signature is climbing. A 5-minute breathwork session now can reset cortisol levels and extend your peak performance window by 40 minutes.",
+  ],
+  high: [
+    "Critical fatigue threshold approaching. I recommend completing your current task and entering a mandatory 20-minute recovery protocol immediately.",
+    "Cognitive overload detected. Decision quality degrades sharply at this fatigue level. Delegate or defer non-critical items and initiate recovery mode.",
+    "Your neurological load exceeds sustainable levels. Continuing at this intensity risks burnout cascade. Schedule a recovery block now.",
+  ]
+};
+
+let isTyping = false;
+function fetchAIAdvice() {
+  if (isTyping) return;
+  isTyping = true;
+
+  const tier   = state.fatigue < 40 ? 'low' : state.fatigue < 70 ? 'medium' : 'high';
+  const pool   = ADVICE_POOL[tier];
+  const advice = pool[Math.floor(Math.random() * pool.length)];
+  const el     = document.getElementById('feed-text');
+  const cursor = document.getElementById('cursor');
+
+  el.textContent = '';
+  cursor.style.display = 'inline-block';
+
+  let i = 0;
+  const interval = setInterval(() => {
+    if (i < advice.length) {
+      el.textContent += advice[i++];
+    } else {
+      clearInterval(interval);
+      cursor.style.display = 'none';
+      isTyping = false;
+    }
+  }, 18);
+
+  logEvent('→ GET /api/feed (AI advice refresh)', '#4a7a9b');
+  logEvent(`← [AI] advice tier: ${tier}`, '#6ab88a');
+}
+
+/* ════════════════════════════════════════════
+   EVENT LOG + TOAST
+═══════════════════════════════════════════════ */
+function logEvent(msg, color = 'var(--text-muted)') {
+  const log  = document.getElementById('event-log');
+  const time = new Date().toLocaleTimeString('en-US', { hour12: false });
+  const line = document.createElement('div');
+  line.style.color = color;
+  line.textContent = `[${time}] ${msg}`;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearLog() {
+  const log = document.getElementById('event-log');
+  log.innerHTML = `<span style="color:var(--text-faint)">// Log cleared</span>`;
+}
+
+let toastTimer;
+function showToast(msg) {
+  const toast   = document.getElementById('toast');
+  const content = document.getElementById('toast-content');
+  content.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 2800);
+}
+
+/* ════════════════════════════════════════════
+   CLOCK
+═══════════════════════════════════════════════ */
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+}
+
+/* ════════════════════════════════════════════
+   LIVE AUTO-FLUCTUATION (simulates live API)
+═══════════════════════════════════════════════ */
+function startLiveUpdates() {
+  setInterval(() => {
+    // Tiny fatigue drift ±2
+    const drift = (Math.random() - 0.5) * 4;
+    const newF  = Math.min(100, Math.max(0, state.fatigue + drift));
+    setFatigue(Math.round(newF));
+  }, 6000);
+
+  // Simulate incoming live JSON event every 20s
+  setInterval(() => {
+    const events = [
+      { type: 'system_alert',  message: 'Deep focus window opening (next 45 min)', level: 'info' },
+      { type: 'recovery_cue',  message: 'Hydration reminder triggered by biosensor', level: 'info' },
+      { type: 'mission_sync',  message: 'Remote mission sync from mobile device', level: 'update' },
+    ];
+    const evt = events[Math.floor(Math.random() * events.length)];
+    logEvent(`⚡ Live: [${evt.type}] ${evt.message}`, '#4a7a9b');
+  }, 20000);
+}
+
+/* ════════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════════ */
+function init() {
+  state.missions = [...INITIAL_MISSIONS];
+  renderMissions();
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  // Animate ring in after slight delay
+  setTimeout(() => setFatigue(20), 300);
+  startLiveUpdates();
+
+  logEvent('⬡ BALANCE system initialized', '#4a8f6a');
+  logEvent(`→ Flask API target: ${state.apiBase}`, 'var(--text-muted)');
+  logEvent('← Ready to receive JSON events', 'var(--text-muted)');
+}
+
+init();
+</script>
+</body>
+</html> 

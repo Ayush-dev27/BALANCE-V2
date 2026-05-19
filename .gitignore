@@ -1,0 +1,10 @@
+# Local environment variables
+.env
+
+# Python cache files
+__pycache__/
+*.pyc
+
+# IDE configurations
+.vscode/
+.idea/ 
