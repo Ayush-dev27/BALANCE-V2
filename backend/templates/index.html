@@ -485,7 +485,7 @@ const state = {
   stress:     22,
   missions:   [],
   completedToday: 0,
-  apiBase:    'http://localhost:5000/api',  // Flask endpoint
+  apiBase:    'http://localhost:10000/api',  // Flask endpoint
 };
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 82; // ≈ 515.2
@@ -701,40 +701,75 @@ function renderMissions() {
 function completeMission(id) {
   const el = document.getElementById(`mission-${id}`);
   if (!el) return;
-  const mission = state.missions.find(m => m.id === id);
 
-  // Flash effect
+  // Ask user for actual time spent to pass into our overrun algorithm matrix
+  const actualHours = prompt("How many hours did this mission actually take?", "1");
+  if (actualHours === null) return; // User cancelled prompt
+
   el.classList.add('flash-complete');
-  setTimeout(() => {
-    state.missions = state.missions.filter(m => m.id !== id);
-    state.completedToday++;
-    renderMissions();
-    // Reduce fatigue on completion
-    setFatigue(Math.max(0, state.fatigue - 8));
-    logEvent(`✓ Mission completed: "${mission?.title || id}"`, '#6ab88a');
-    showToast(`✓ Mission complete — Fatigue −8`);
-
-    // POST to Flask
-    postMissionEvent(id, 'complete', mission);
+  setTimeout(async () => {
+    try {
+      const res = await fetch(`${state.apiBase}/missions/${id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          status: 'completed',
+          actual_hours: parseFloat(actualHours) || 0
+        }),
+      });
+      
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      
+      // Pull down the true mathematical state values processed by fatigue.py
+      if (data.engine_state) {
+        setFatigue(Math.round(data.engine_state.fatigue_score));
+      }
+      
+      // Remove item and clear layout tracking
+      state.missions = state.missions.filter(m => m.id !== id);
+      state.completedToday++;
+      renderMissions();
+      logEvent(`✓ Mission completed sync locked with backend logic`, '#6ab88a');
+      showToast(`✓ Mission complete locked`);
+    } catch (e) {
+      logEvent(`❌ Live update failure: ${e.message}`, '#c46060');
+    }
   }, 400);
 }
 
 function cancelMission(id) {
   const el = document.getElementById(`mission-${id}`);
   if (!el) return;
-  const mission = state.missions.find(m => m.id === id);
 
   el.classList.add('flash-cancel');
-  setTimeout(() => {
-    state.missions = state.missions.filter(m => m.id !== id);
-    renderMissions();
-    logEvent(`✕ Mission cancelled: "${mission?.title || id}"`, '#c46060');
-    showToast(`✕ Mission cancelled`);
-
-    // POST to Flask
-    postMissionEvent(id, 'cancel', mission);
+  setTimeout(async () => {
+    try {
+      const res = await fetch(`${state.apiBase}/missions/${id}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          status: 'cancelled',
+          actual_hours: 0
+        }),
+      });
+      
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      
+      if (data.engine_state) {
+        setFatigue(Math.round(data.engine_state.fatigue_score));
+      }
+      
+      state.missions = state.missions.filter(m => m.id !== id);
+      renderMissions();
+      logEvent(`✕ Mission successfully cancelled and load dropped from engine`, '#c46060');
+      showToast(`✕ Mission Cancelled`);
+    } catch (e) {
+      logEvent(`❌ Live update failure: ${e.message}`, '#c46060');
+    }
   }, 400);
-}
+} 
 
 function addMission() {
   const pool = [
