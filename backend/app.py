@@ -3,7 +3,8 @@ from flask_cors import CORS
 import os
 from datetime import datetime
 from dotenv import load_dotenv
-from db import get_connection, setup_v2_schema
+from db import get_connection, setup_v2_schema 
+from logic.fatigue import calculate_reactive_load 
 
 # Load configuration and initialize database schema
 load_dotenv()
@@ -66,7 +67,7 @@ def get_dashboard_state():
         conn.close()
 
 
-@app.route("/api/missions", methods=["GET"])
+@app.route("/api/missions", methods=["GET"]) 
 def get_active_missions():
     """
     Pulls records into Claude's 'Active Missions' framework rather 
@@ -123,8 +124,8 @@ def update_mission_lifecycle(mission_id):
         
         conn.commit()
         
-        # 2. TODO: Call the upcoming revised Event-Driven Fatigue Engine right here!
-        # calculate_reactive_load(get_current_user_id())
+        # 2. Call the revised Event-Driven Fatigue Engine right here! 
+        engine_result = calculate_reactive_load(get_current_user_id()) 
         
         return jsonify({"message": f"Mission updated to {new_status} successfully."})
     except Exception as e:
